@@ -21,6 +21,7 @@ let difficulty = "Easy";
 
 let flowers = [];
 let particles = [];
+let tapFeedback = [];
 
 // Generated sound effects (no external audio files required)
 let audioContext = null;
@@ -41,20 +42,43 @@ function ensureAudio() {
 }
 
 function playTone(frequency, duration, volume, type) {
+
+    // If sound is turned off, do not play anything
+    if (!soundEnabled) {
+        return;
+    }
+
     ensureAudio();
-    if (!audioContext) return;
+
+    if (!audioContext) {
+        return;
+    }
 
     let now = audioContext.currentTime;
+
     let oscillator = audioContext.createOscillator();
     let gain = audioContext.createGain();
 
     oscillator.type = type || "sine";
-    oscillator.frequency.setValueAtTime(frequency, now);
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    oscillator.frequency.setValueAtTime(
+        frequency,
+        now
+    );
+
+    gain.gain.setValueAtTime(
+        volume,
+        now
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + duration
+    );
 
     oscillator.connect(gain);
     gain.connect(audioContext.destination);
+
     oscillator.start(now);
     oscillator.stop(now + duration);
 }
@@ -79,20 +103,48 @@ function playEarlySound() {
 }
 
 function playWiltSound() {
-    playTone(180, 0.20, 0.025, "triangle");
+    ensureAudio();
+
+    if (!audioContext) return;
+
+    // Sad descending sound when a flower wilts
+    playTone(420, 0.18, 0.045, "sine");
+
+    setTimeout(() => {
+        playTone(330, 0.20, 0.04, "sine");
+    }, 130);
+
+    setTimeout(() => {
+        playTone(240, 0.28, 0.035, "triangle");
+    }, 260);
+
+    setTimeout(() => {
+        playTone(170, 0.35, 0.025, "triangle");
+    }, 400);
 }
 
 function startBackgroundMusic() {
+
     if (!soundEnabled) return;
 
     if (!backgroundMusic) {
-        backgroundMusic = document.getElementById("background-music");
-        backgroundMusic.volume = 0.16;
+        backgroundMusic =
+            document.getElementById("background-music");
     }
+
+    // If there is no background music element, continue normally
+    if (!backgroundMusic) {
+        return;
+    }
+
+    backgroundMusic.volume = 0.16;
 
     if (backgroundMusic.paused) {
         backgroundMusic.play().catch(error => {
-            console.warn("Background music could not be played:", error);
+            console.warn(
+                "Background music could not be played:",
+                error
+            );
         });
     }
 }
@@ -136,6 +188,9 @@ let minimumFlowerDistance = 190;
 
 let gamePaused = false;
 let pauseStartTime = 0;
+let countdownActive = false;
+let countdownStartTime = 0;
+let countdownDuration = 4000;
 
 // Background animation
 let clouds = [];
@@ -454,6 +509,8 @@ function draw() {
 
     drawParticles();
 
+    drawTapFeedback();
+
     pop();
 }
 
@@ -461,6 +518,8 @@ function drawGameSideBleed() {
     let leftWidth = offsetX;
     let rightX = offsetX + DESIGN_WIDTH * gameScale;
     let rightWidth = width - rightX;
+    let gameTop = offsetY;
+    let gameBottom = offsetY + DESIGN_HEIGHT * gameScale;
 
     let skyColor = [250, 220, 170];
     let groundColor = [135, 185, 75];
@@ -477,13 +536,40 @@ function drawGameSideBleed() {
     }
 
     noStroke();
-    fill(...skyColor);
-    rect(0, 0, leftWidth, height);
-    rect(rightX, 0, rightWidth, height);
+fill(...skyColor);
 
-    fill(255, 255, 255, 245);
-    rect(0, 0, leftWidth, offsetY + 110 * gameScale);
-    rect(rightX, 0, rightWidth, offsetY + 110 * gameScale);
+// Left side
+rect(
+    0,
+    0,
+    leftWidth,
+    height
+);
+
+// Right side
+rect(
+    rightX,
+    0,
+    rightWidth,
+    height
+);
+
+// Fill space ABOVE the game
+rect(
+    0,
+    0,
+    width,
+    gameTop
+);
+
+// Fill space BELOW the game
+rect(
+    0,
+    gameBottom,
+    width,
+    height - gameBottom
+);
+
 
     if (groundColor) {
         fill(...groundColor);
@@ -1479,7 +1565,71 @@ function drawGame() {
 
     drawGameBackground();
 
+    // ============================================================
+// START COUNTDOWN
+// ============================================================
 
+if (countdownActive) {
+
+    let elapsed =
+        millis() - countdownStartTime;
+
+    let countdownNumber =
+        3 - floor(elapsed / 1000);
+
+// Soft countdown circle behind the number
+noStroke();
+
+fill(0, 0, 0, 110);
+
+circle(
+    DESIGN_WIDTH / 2,
+    DESIGN_HEIGHT / 2,
+    220
+);
+
+    textAlign(CENTER, CENTER);
+    textStyle(BOLD);
+
+    if (countdownNumber > 0) {
+
+        fill(255);
+        textSize(110);
+
+        text(
+            countdownNumber,
+            DESIGN_WIDTH / 2,
+            DESIGN_HEIGHT / 2
+        );
+
+    } else {
+
+        fill(255, 240, 100);
+        textSize(90);
+
+        text(
+            "GO!",
+            DESIGN_WIDTH / 2,
+            DESIGN_HEIGHT / 2
+        );
+    }
+
+    // Countdown finished
+    if (elapsed >= countdownDuration) {
+
+        countdownActive = false;
+
+        startTime = millis();
+
+        createNewFlower();
+        scheduleNextFlower();
+    }
+
+    textAlign(LEFT);
+    textStyle(NORMAL);
+
+    return;
+}
     // Header
 
     fill(
@@ -1559,31 +1709,50 @@ function drawGame() {
     );
 
 
-    drawGrayButton(
-        20,
-        25,
-        100,
-        50,
-        "← Back"
-    );
+    // Back - left side
+drawGrayButton(
+    20,
+    25,
+    100,
+    50,
+    "← Back"
+);
 
+// Pause - left side
+drawGrayButton(
+    135,
+    25,
+    100,
+    50,
+    "Pause"
+);
 
-    drawGrayButton(
-        135,
-        25,
-        100,
-        50,
-        "Pause"
-    );
+// Restart - left side
+drawGrayButton(
+    250,
+    25,
+    100,
+    50,
+    "Restart"
+);
 
+// Home - right side
+drawGrayButton(
+    935,
+    25,
+    100,
+    50,
+    "Home"
+);
 
-    drawGrayButton(
-        250,
-        25,
-        100,
-        50,
-        "Home"
-    );
+// Sound - right side
+drawGrayButton(
+    1050,
+    25,
+    125,
+    50,
+    soundEnabled ? "🔊 ON" : "🔇 OFF"
+);
 
 
     // Timer
@@ -4828,6 +4997,60 @@ function drawParticles() {
     }
 }
 
+function createTapFeedback(x, y, textMessage, feedbackColor) {
+
+    tapFeedback.push({
+        x: x,
+        y: y,
+        text: textMessage,
+        color: feedbackColor,
+        life: 255
+    });
+}
+
+function drawTapFeedback() {
+
+    for (let i = tapFeedback.length - 1; i >= 0; i--) {
+
+        let feedback = tapFeedback[i];
+
+        // Float upward
+        feedback.y -= 0.7;
+
+        // Fade away
+        feedback.life -= 5;
+
+        push();
+
+        textAlign(CENTER);
+        textStyle(BOLD);
+        textSize(22);
+
+        let c = color(feedback.color);
+
+        fill(
+            red(c),
+            green(c),
+            blue(c),
+            feedback.life
+        );
+
+        noStroke();
+
+        text(
+            feedback.text,
+            feedback.x,
+            feedback.y
+        );
+
+        pop();
+
+        if (feedback.life <= 0) {
+            tapFeedback.splice(i, 1);
+        }
+    }
+}
+
 // ============================================================
 // SCHEDULE FLOWER
 // ============================================================
@@ -4963,14 +5186,13 @@ function startGame() {
     message =
         "Watch for a flower to bloom!";
 
-    flowers =
-        [];
+    flowers = [];
 
-    particles =
-        [];
+particles = [];
 
-    gamePaused =
-        false;
+tapFeedback = [];
+
+gamePaused = false;
 
 
     setDifficulty(
@@ -4978,18 +5200,13 @@ function startGame() {
     );
 
 
-    createNewFlower();
+// Start countdown before gameplay begins
+countdownActive = true;
+countdownStartTime = millis();
 
-    scheduleNextFlower();
+startBackgroundMusic();
 
-
-    startTime =
-        millis();
-
-    startBackgroundMusic();
-
-    screen =
-        "game";
+screen = "game";
 }
 
 // ============================================================
@@ -6286,32 +6503,25 @@ function mousePressed() {
 
     ensureAudio();
 
-    let mx =
-        getGameMouseX();
+    let mx = getGameMouseX();
+    let my = getGameMouseY();
 
-    let my =
-        getGameMouseY();
-
-
+    // Ignore clicks outside the game area
     if (
         mx < 0 ||
         mx > DESIGN_WIDTH ||
         my < 0 ||
         my > DESIGN_HEIGHT
     ) {
-
         return;
     }
 
 
     // ========================================================
-    // HOME
+    // HOME SCREEN
     // ========================================================
 
-    if (
-        screen ==
-        "home"
-    ) {
+    if (screen == "home") {
 
         if (
             mx > 455 &&
@@ -6319,43 +6529,34 @@ function mousePressed() {
             my > 510 &&
             my < 580
         ) {
-
-            screen =
-                "setup";
+            playUiSound();
+            screen = "setup";
         }
-
 
         return;
     }
 
 
     // ========================================================
-    // SETUP
+    // SETUP SCREEN
     // ========================================================
 
-    if (
-        screen ==
-        "setup"
-    ) {
+    if (screen == "setup") {
 
         // Back
-
         if (
             mx > 25 &&
             mx < 135 &&
             my > 25 &&
             my < 75
         ) {
-
-            screen =
-                "home";
-
+            playUiSound();
+            screen = "home";
             return;
         }
 
 
-        // Themes
-
+        // Theme buttons
         if (
             my > 355 &&
             my < 403
@@ -6365,42 +6566,37 @@ function mousePressed() {
                 mx > 310 &&
                 mx < 440
             ) {
-
-                selectedTheme =
-                    "Fall";
+                selectedTheme = "Fall";
+                playUiSound();
             }
 
             else if (
                 mx > 460 &&
                 mx < 590
             ) {
-
-                selectedTheme =
-                    "Space";
+                selectedTheme = "Space";
+                playUiSound();
             }
 
             else if (
                 mx > 610 &&
                 mx < 740
             ) {
-
-                selectedTheme =
-                    "Winter";
+                selectedTheme = "Winter";
+                playUiSound();
             }
 
             else if (
                 mx > 760 &&
                 mx < 890
             ) {
-
-                selectedTheme =
-                    "Cherry";
+                selectedTheme = "Cherry";
+                playUiSound();
             }
         }
 
 
-        // Difficulty
-
+        // Difficulty buttons
         if (
             my > 490 &&
             my < 538
@@ -6410,172 +6606,167 @@ function mousePressed() {
                 mx > 365 &&
                 mx < 505
             ) {
-
-                setDifficulty(
-                    "Easy"
-                );
+                setDifficulty("Easy");
+                playUiSound();
             }
 
             else if (
                 mx > 530 &&
                 mx < 670
             ) {
-
-                setDifficulty(
-                    "Medium"
-                );
+                setDifficulty("Medium");
+                playUiSound();
             }
 
             else if (
                 mx > 695 &&
                 mx < 835
             ) {
-
-                setDifficulty(
-                    "Hard"
-                );
+                setDifficulty("Hard");
+                playUiSound();
             }
         }
 
 
-        // Start
-
+        // LET'S GROW!
         if (
             mx > 485 &&
             mx < 715 &&
             my > 590 &&
             my < 645
         ) {
-
+            playUiSound();
             startGame();
+            return;
         }
-
 
         return;
     }
 
 
     // ========================================================
-    // RESULTS
+    // RESULTS SCREEN
     // ========================================================
 
-    if (
-        screen ==
-        "results"
-    ) {
+    if (screen == "results") {
 
+        // Back
         if (
             mx > 25 &&
             mx < 135 &&
             my > 25 &&
             my < 75
         ) {
-
-            screen =
-                "setup";
-
+            playUiSound();
+            screen = "setup";
             return;
         }
 
 
+        // Play Again
         if (
             mx > 470 &&
             mx < 730 &&
             my > 565 &&
             my < 625
         ) {
-
+            playUiSound();
             startGame();
+            return;
         }
-
 
         return;
     }
 
 
     // ========================================================
-    // GAME
+    // GAME SCREEN
     // ========================================================
 
-    if (
-        screen ==
-        "game"
-    ) {
+    if (screen == "game") {
 
-        // Paused
 
-        if (
-            gamePaused
-        ) {
+        // ----------------------------------------------------
+        // COUNTDOWN
+        // Don't allow gameplay clicks during countdown
+        // ----------------------------------------------------
+
+        if (countdownActive) {
+            return;
+        }
+
+
+        // ----------------------------------------------------
+        // PAUSED
+        // ----------------------------------------------------
+
+        if (gamePaused) {
 
             // Resume
-
             if (
                 mx > 485 &&
                 mx < 715 &&
                 my > 405 &&
                 my < 465
             ) {
-
+                playUiSound();
                 resumeGame();
-
                 return;
             }
 
 
             // Back
-
             if (
                 mx > 485 &&
                 mx < 590 &&
                 my > 485 &&
                 my < 530
             ) {
+                gamePaused = false;
 
-                gamePaused =
-                    false;
-
-                flowers =
-                    [];
+                flowers = [];
+                particles = [];
+                tapFeedback = [];
 
                 pauseBackgroundMusic(true);
 
-                screen =
-                    "setup";
+                playUiSound();
+
+                screen = "setup";
 
                 return;
             }
 
 
             // Home
-
             if (
                 mx > 610 &&
                 mx < 715 &&
                 my > 485 &&
                 my < 530
             ) {
+                gamePaused = false;
 
-                gamePaused =
-                    false;
-
-                flowers =
-                    [];
+                flowers = [];
+                particles = [];
+                tapFeedback = [];
 
                 pauseBackgroundMusic(true);
 
-                screen =
-                    "home";
+                playUiSound();
+
+                screen = "home";
 
                 return;
             }
-
 
             return;
         }
 
 
-        // Back
+        // ----------------------------------------------------
+        // BACK
+        // ----------------------------------------------------
 
         if (
             mx > 20 &&
@@ -6584,19 +6775,23 @@ function mousePressed() {
             my < 75
         ) {
 
-            flowers =
-                [];
+            flowers = [];
+            particles = [];
+            tapFeedback = [];
 
             pauseBackgroundMusic(true);
 
-            screen =
-                "setup";
+            playUiSound();
+
+            screen = "setup";
 
             return;
         }
 
 
-        // Pause
+        // ----------------------------------------------------
+        // PAUSE
+        // ----------------------------------------------------
 
         if (
             mx > 135 &&
@@ -6604,14 +6799,15 @@ function mousePressed() {
             my > 25 &&
             my < 75
         ) {
-
+            playUiSound();
             pauseGame();
-
             return;
         }
 
 
-        // Home
+        // ----------------------------------------------------
+        // RESTART
+        // ----------------------------------------------------
 
         if (
             mx > 250 &&
@@ -6620,13 +6816,64 @@ function mousePressed() {
             my < 75
         ) {
 
-            flowers =
-                [];
+            pauseBackgroundMusic(true);
+
+            playUiSound();
+
+            startGame();
+
+            return;
+        }
+
+
+        // ----------------------------------------------------
+        // HOME
+        // ----------------------------------------------------
+
+        if (
+            mx > 935 &&
+            mx < 1035 &&
+            my > 25 &&
+            my < 75
+        ) {
+
+            flowers = [];
+            particles = [];
+            tapFeedback = [];
 
             pauseBackgroundMusic(true);
 
-            screen =
-                "home";
+            playUiSound();
+
+            screen = "home";
+
+            return;
+        }
+
+
+        // ----------------------------------------------------
+        // SOUND
+        // ----------------------------------------------------
+
+        if (
+            mx > 1050 &&
+            mx < 1175 &&
+            my > 25 &&
+            my < 75
+        ) {
+
+            soundEnabled = !soundEnabled;
+
+            if (!soundEnabled) {
+
+                pauseBackgroundMusic();
+
+            } else {
+
+                ensureAudio();
+                startBackgroundMusic();
+                playUiSound();
+            }
 
             return;
         }
@@ -6636,26 +6883,17 @@ function mousePressed() {
         // FLOWER CLICK
         // ====================================================
 
-        let clicked =
-            false;
-
+        let clicked = false;
 
         for (
-            let i =
-                flowers.length -
-                1;
+            let i = flowers.length - 1;
             i >= 0;
             i--
         ) {
 
-            let flower =
-                flowers[i];
+            let flower = flowers[i];
 
-
-            if (
-                flower.hasWilted
-            ) {
-
+            if (flower.hasWilted) {
                 continue;
             }
 
@@ -6666,23 +6904,19 @@ function mousePressed() {
 
 
             let swayAmount =
-                selectedTheme ==
-                "Space"
+                selectedTheme == "Space"
                     ? min(
                         7,
-                        flower.size *
-                        0.08
+                        flower.size * 0.08
                     )
                     : min(
                         5,
-                        flower.size *
-                        0.06
+                        flower.size * 0.06
                     );
 
 
             let swaySpeed =
-                selectedTheme ==
-                "Space"
+                selectedTheme == "Space"
                     ? 0.025
                     : 0.035;
 
@@ -6712,19 +6946,17 @@ function mousePressed() {
 
             if (
                 d <
-                flower.maxSize /
-                2
+                flower.maxSize / 2
             ) {
 
-                clicked =
-                    true;
+                clicked = true;
 
 
-                // Correct
+                // ============================================
+                // CORRECT TAP
+                // ============================================
 
-                if (
-                    flower.hasBloomed
-                ) {
+                if (flower.hasBloomed) {
 
                     createTapParticles(
                         centerX,
@@ -6732,10 +6964,16 @@ function mousePressed() {
                         flower.color
                     );
 
-
                     score++;
 
                     playTapSound();
+
+                    createTapFeedback(
+                        centerX,
+                        centerY - 60,
+                        "PERFECT!",
+                        "#2E9B4B"
+                    );
 
 
                     reactionTime =
@@ -6751,8 +6989,7 @@ function mousePressed() {
 
 
                     if (
-                        bestReactionTime ==
-                        0 ||
+                        bestReactionTime == 0 ||
                         reactionTime <
                         bestReactionTime
                     ) {
@@ -6775,9 +7012,8 @@ function mousePressed() {
                                 "Alien bloom captured!",
                                 "Light-speed reflexes!"
                             ]);
-                    }
 
-                    else {
+                    } else {
 
                         message =
                             random([
@@ -6804,15 +7040,22 @@ function mousePressed() {
                 }
 
 
-                // Early
+                // ============================================
+                // EARLY TAP
+                // ============================================
 
                 else {
 
                     earlyClicks++;
 
-
                     playEarlySound();
 
+                    createTapFeedback(
+                        centerX,
+                        centerY - 60,
+                        "TOO EARLY!",
+                        "#E05A3F"
+                    );
 
                     message =
                         "Too early — wait for TAP!";
@@ -6824,17 +7067,25 @@ function mousePressed() {
         }
 
 
-        // Miss
+        // ====================================================
+        // MISSED TAP
+        // ====================================================
 
-        if (
-            !clicked
-        ) {
+        if (!clicked) {
 
             missedClicks++;
 
+            createTapFeedback(
+                mx,
+                my,
+                "MISSED!",
+                "#D64545"
+            );
 
             message =
                 "Try tapping directly on a flower.";
         }
+
+        return;
     }
 }
